@@ -10,7 +10,7 @@
 //! - Full PDF generation with OCG support
 //! - Performance and edge cases
 
-use hipdf::lopdf::{content::Content, dictionary, Document, Object, Stream};
+use hipdf::lopdf::{content::Content, decode_text_string, dictionary, Document, Object, Stream};
 use hipdf::ocg::{Layer, LayerContentBuilder, LayerOperations as Ops, OCGConfig, OCGManager};
 
 use std::fs;
@@ -285,6 +285,45 @@ fn test_layer_tags_and_resources() {
 
     // Verify resources contain Properties
     assert!(resources.has(b"Properties"));
+}
+
+#[test]
+fn test_layer_names_round_trip() {
+    let names = ["Background", "Café", "A\u{a0}B", "Łódź", "日本語", "😀"];
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.add_object(dictionary! {
+        "Type" => "Pages",
+        "Count" => 0,
+        "Kids" => Vec::<Object>::new(),
+    });
+    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog_id);
+
+    let mut manager = OCGManager::new();
+    for name in names {
+        manager.add_layer(Layer::new(name, true));
+    }
+    manager.initialize(&mut doc);
+    manager.update_catalog(&mut doc);
+
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let saved = Document::load_mem(&bytes).unwrap();
+    let catalog = saved.catalog().unwrap();
+    let properties = catalog
+        .get_deref(b"OCProperties", &saved)
+        .unwrap()
+        .as_dict()
+        .unwrap();
+    let layers = properties.get(b"OCGs").unwrap().as_array().unwrap();
+    assert_eq!(layers.len(), names.len());
+    for (layer, expected) in layers.iter().zip(names) {
+        let layer = saved.get_dictionary(layer.as_reference().unwrap()).unwrap();
+        assert_eq!(
+            decode_text_string(layer.get(b"Name").unwrap()).unwrap(),
+            expected
+        );
+    }
 }
 
 /// Test that creates an advanced layered PDF similar to the original main.rs

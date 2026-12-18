@@ -150,7 +150,7 @@ impl OCGManager {
         for layer in &mut self.layers {
             let ocg_dict = dictionary! {
                 "Type" => "OCG",
-                "Name" => Object::string_literal(layer.name.as_bytes().to_vec()),
+                "Name" => lopdf::text_string(&layer.name),
             };
             layer.id = doc.add_object(ocg_dict);
         }
